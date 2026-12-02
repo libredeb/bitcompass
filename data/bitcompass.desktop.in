@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BitCompass
+Comment=Handheld web browser for GamerCard
+Exec=@CMAKE_BINARY_DIR@/bitcompass
+Icon=@BITCOMPASS_ICON_FILE@
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=BitCompass
