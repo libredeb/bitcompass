@@ -48,6 +48,8 @@ public:
     bool isTextInputFocused() const noexcept { return text_input_focused_; }
     // True if the most recent page click landed on an editable (not sticky autofocus).
     bool consumeEditableClickHit() noexcept;
+    // Drop an unconsumed hit-test (late script messages from a prior frame/click).
+    void clearEditableClickHit() noexcept;
 
     // Phase 5 input injection into WPE view backend
     void sendPointerMove(int x, int y);

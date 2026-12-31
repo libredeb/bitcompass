@@ -139,6 +139,9 @@ int main(int argc, char* argv[]) {
         // Export callbacks upload/bind GL textures — context must be current.
         SDL_GL_MakeCurrent(window.sdlWindow(), window.glContext());
         web.pollEvents();
+        // Late editable-hit messages from a prior A-press must not survive into this
+        // frame — otherwise the next tap on a link reopens the OSK (DDG results).
+        web.clearEditableClickHit();
         ui.setCurrentUrl(web.currentUrl());
         ui.setLoading(web.isLoading());
 
@@ -162,19 +165,24 @@ int main(int argc, char* argv[]) {
             ui.tryFocusUrlAt(frame.cursor_x, frame.cursor_y);
         }
 
-        if (over_web_region && !ui.isOSKVisible()) {
+        // A already handled by the OSK (e.g. ENTER dismissed it) must NOT be forwarded
+        // as a page click: the frozen cursor still sits on the text field and would
+        // immediately reopen the keyboard via editable-hit.
+        if (over_web_region && !ui.isOSKVisible() && !osk_consumed_click) {
             web.sendPointerMove(web_x, web_y);
             if (left_click_this_frame) {
                 web.sendPointerClick(web_x, web_y, true);
                 web.sendPointerClick(web_x, web_y, false);
-                // Open OSK only when the click target itself is editable — not when a
-                // search box still has autofocus while A activates a result link.
+                // Open OSK only when this click's target is editable — not sticky
+                // autofocus and not a stale hit-test from a previous frame.
                 web.pollEvents();
                 if (web.consumeEditableClickHit()) {
                     ui.clearUrlFocus();
                     ui.setOSKVisible(true);
                 }
             }
+        } else if (over_web_region && !ui.isOSKVisible()) {
+            web.sendPointerMove(web_x, web_y);
         }
         if (std::abs(frame.scroll_delta_y) > 0.01f) {
             const int scroll_x = std::clamp(web_x, 0, std::max(0, window.width() - 1));

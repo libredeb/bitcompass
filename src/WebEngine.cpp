@@ -237,6 +237,10 @@ bool WebEngine::consumeEditableClickHit() noexcept {
     return hit;
 }
 
+void WebEngine::clearEditableClickHit() noexcept {
+    last_click_hit_editable_ = false;
+}
+
 void WebEngine::installDarkColorSchemePreference(WebKitUserContentManager* manager) {
     if (!manager || !kPreferDarkColorScheme) {
         return;
@@ -316,6 +320,8 @@ void WebEngine::onScriptMessageEditable(
         self->text_input_focused_ = true;
     } else if (std::strcmp(text, "non-editable-hit") == 0) {
         self->last_click_hit_editable_ = false;
+        // Keep text_input_focused_ as-is: sites like DDG often leave the search
+        // box focused after clicking a result; OSK open uses hit-test only.
     }
     g_free(text);
 }
@@ -347,17 +353,27 @@ void WebEngine::installEditableFocusBridge(WebKitUserContentManager* manager) {
 
     // Focus tracking + click hit-test: OSK opens only when A lands on an editable,
     // so DuckDuckGo autofocus no longer opens the keyboard when clicking search links.
+    // Single pointerdown/mousedown listener (not mousedown+click) avoids a second
+    // late "editable-hit" that would reopen the OSK on the next non-editable tap.
     WebKitUserScript* script = webkit_user_script_new(
         "(function(){"
         "function isEditable(el){"
-        "if(!el)return false;"
+        "if(!el||el.nodeType!==1)return false;"
         "var t=(el.tagName||'').toLowerCase();"
         "if(t==='textarea')return true;"
         "if(t==='input'){"
         "var ty=(el.type||'text').toLowerCase();"
         "return ['text','search','email','url','password','tel','number',''].indexOf(ty)>=0;"
         "}"
-        "return !!el.isContentEditable;"
+        "if(el.isContentEditable)return true;"
+        "return false;"
+        "}"
+        "function hitEditable(el){"
+        "for(var n=el;n&&n!==document;n=n.parentElement){"
+        "if(isEditable(n))return true;"
+        "if((n.tagName||'').toLowerCase()==='a')return false;"
+        "}"
+        "return false;"
         "}"
         "function post(s){"
         "try{"
@@ -374,12 +390,15 @@ void WebEngine::installEditableFocusBridge(WebKitUserContentManager* manager) {
         "setTimeout(function(){if(!isEditable(document.activeElement))post('blur');},0);"
         "}"
         "},true);"
-        "document.addEventListener('mousedown',function(ev){"
-        "post(isEditable(ev.target)?'editable-hit':'non-editable-hit');"
-        "},true);"
-        "document.addEventListener('click',function(ev){"
-        "post(isEditable(ev.target)?'editable-hit':'non-editable-hit');"
-        "},true);"
+        "function onPointerHit(ev){"
+        "if(typeof ev.button==='number'&&ev.button!==0)return;"
+        "post(hitEditable(ev.target)?'editable-hit':'non-editable-hit');"
+        "}"
+        "if(window.PointerEvent){"
+        "document.addEventListener('pointerdown',onPointerHit,true);"
+        "}else{"
+        "document.addEventListener('mousedown',onPointerHit,true);"
+        "}"
         "})();",
         WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
         WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
