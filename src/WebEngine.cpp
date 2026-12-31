@@ -130,29 +130,48 @@ void WebEngine::destroyExportableFdo(void* data) {
 }
 
 WebKitWebContext* WebEngine::createLowMemoryContext() {
-    // Must configure pressure BEFORE any WebsiteDataManager exists (WebKit global).
+    // Must configure pressure BEFORE any network session / data manager exists (WebKit global).
     WebKitMemoryPressureSettings* pressure = webkit_memory_pressure_settings_new();
     webkit_memory_pressure_settings_set_memory_limit(pressure, kWebProcessMemoryLimitMiB);
     webkit_memory_pressure_settings_set_conservative_threshold(pressure, 0.33);
     webkit_memory_pressure_settings_set_strict_threshold(pressure, 0.50);
     webkit_memory_pressure_settings_set_kill_threshold(pressure, 0.0);
     webkit_memory_pressure_settings_set_poll_interval(pressure, 1.0);
+#if defined(BITCOMPASS_WPE_API_2)
+    webkit_network_session_set_memory_pressure_settings(pressure);
+#else
     webkit_website_data_manager_set_memory_pressure_settings(pressure);
+#endif
     webkit_memory_pressure_settings_free(pressure);
 
+#if defined(BITCOMPASS_WPE_API_2)
+    // API 2.0: ephemeral network session owns the WebsiteDataManager; pass it to WebView.
+    network_session_ = webkit_network_session_new_ephemeral();
+    if (!network_session_) {
+        std::cerr << "[WebEngine] Failed to create ephemeral WebKitNetworkSession\n";
+        return nullptr;
+    }
+    WebKitWebContext* context = webkit_web_context_new();
+#else
     // Ephemeral manager: no on-disk HTTP/app caches — keeps RAM predictable on 512 MB.
     WebKitWebsiteDataManager* data_manager = webkit_website_data_manager_new_ephemeral();
     WebKitWebContext* context = webkit_web_context_new_with_website_data_manager(data_manager);
     g_object_unref(data_manager);
+#endif
 
     if (!context) {
         std::cerr << "[WebEngine] Failed to create low-memory WebKitWebContext\n";
+#if defined(BITCOMPASS_WPE_API_2)
+        g_object_unref(network_session_);
+        network_session_ = nullptr;
+#endif
         return nullptr;
     }
 
     webkit_web_context_set_cache_model(context, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
-    webkit_web_context_set_favicon_database_directory(context, nullptr);
     webkit_web_context_set_spell_checking_enabled(context, FALSE);
+#if !defined(BITCOMPASS_WPE_API_2)
+    webkit_web_context_set_favicon_database_directory(context, nullptr);
 
     // Single shared secondary process — mandatory for Pi Zero 2 W RAM budget.
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
@@ -160,8 +179,9 @@ WebKitWebContext* WebEngine::createLowMemoryContext() {
         context,
         WEBKIT_PROCESS_MODEL_SHARED_SECONDARY_PROCESS);
     G_GNUC_END_IGNORE_DEPRECATIONS
+#endif
 
-    std::cout << "[WebEngine] Low-memory context: ephemeral cache, shared process, "
+    std::cout << "[WebEngine] Low-memory context: ephemeral cache, "
               << kWebProcessMemoryLimitMiB << " MiB pressure limit\n";
     return context;
 }
@@ -169,13 +189,31 @@ WebKitWebContext* WebEngine::createLowMemoryContext() {
 void WebEngine::applyMemoryOptimizations(WebKitWebContext* context, WebKitSettings* settings) {
     if (context) {
         webkit_web_context_set_cache_model(context, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
+#if defined(BITCOMPASS_WPE_API_2)
+        if (network_session_) {
+            WebKitWebsiteDataManager* manager =
+                webkit_network_session_get_website_data_manager(network_session_);
+            if (manager) {
+                webkit_website_data_manager_clear(
+                    manager,
+                    WEBKIT_WEBSITE_DATA_MEMORY_CACHE,
+                    0,
+                    nullptr,
+                    nullptr,
+                    nullptr);
+            }
+        }
+#else
         webkit_web_context_clear_cache(context);
+#endif
     }
 
     if (settings) {
         webkit_settings_set_enable_page_cache(settings, FALSE);
+        G_GNUC_BEGIN_IGNORE_DEPRECATIONS
         webkit_settings_set_enable_offline_web_application_cache(settings, FALSE);
         webkit_settings_set_enable_dns_prefetching(settings, FALSE);
+        G_GNUC_END_IGNORE_DEPRECATIONS
         webkit_settings_set_enable_html5_database(settings, FALSE);
         webkit_settings_set_enable_html5_local_storage(settings, FALSE);
         // WebGL / media stacks are heavy on VC4/V3D + RAM — keep off for handheld.
@@ -243,14 +281,24 @@ void WebEngine::installDarkColorSchemePreference(WebKitUserContentManager* manag
 
 void WebEngine::onScriptMessageEditable(
     WebKitUserContentManager* /*manager*/,
+#if defined(BITCOMPASS_WPE_API_2)
+    JSCValue* value,
+#else
     WebKitJavascriptResult* js_result,
+#endif
     gpointer user_data) {
     auto* self = static_cast<WebEngine*>(user_data);
+#if defined(BITCOMPASS_WPE_API_2)
+    if (!self || !value) {
+        return;
+    }
+#else
     if (!self || !js_result) {
         return;
     }
 
     JSCValue* value = webkit_javascript_result_get_js_value(js_result);
+#endif
     if (!value || !jsc_value_is_string(value)) {
         return;
     }
@@ -277,7 +325,16 @@ void WebEngine::installEditableFocusBridge(WebKitUserContentManager* manager) {
         return;
     }
 
-    if (!webkit_user_content_manager_register_script_message_handler(manager, "bitcompassEditable")) {
+#if defined(BITCOMPASS_WPE_API_2)
+    const gboolean registered =
+        webkit_user_content_manager_register_script_message_handler(
+            manager, "bitcompassEditable", nullptr);
+#else
+    const gboolean registered =
+        webkit_user_content_manager_register_script_message_handler(
+            manager, "bitcompassEditable");
+#endif
+    if (!registered) {
         std::cerr << "[WebEngine] Failed to register bitcompassEditable message handler\n";
         return;
     }
@@ -805,8 +862,11 @@ bool WebEngine::init(const std::string& initial_url, const std::string& user_age
         return false;
     }
     WebKitWebContext* context = web_context_;
+#if !defined(BITCOMPASS_WPE_API_2)
     // Nested Wayland compositor needs host DRI access from the WebProcess.
+    // On API 2.0 use WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 at runtime instead.
     webkit_web_context_set_sandbox_enabled(context, FALSE);
+#endif
 
     WebKitSettings* settings = webkit_settings_new();
     applyMemoryOptimizations(context, settings);
@@ -831,6 +891,21 @@ bool WebEngine::init(const std::string& initial_url, const std::string& user_age
     installEditableFocusBridge(content_manager);
 
     // Match gst-plugins-bad wpesrc: construct with backend (+ context) properties.
+#if defined(BITCOMPASS_WPE_API_2)
+    web_view_ = WEBKIT_WEB_VIEW(g_object_new(
+        WEBKIT_TYPE_WEB_VIEW,
+        "backend",
+        wk_backend,
+        "web-context",
+        context,
+        "network-session",
+        network_session_,
+        "settings",
+        settings,
+        "user-content-manager",
+        content_manager,
+        nullptr));
+#else
     web_view_ = WEBKIT_WEB_VIEW(g_object_new(
         WEBKIT_TYPE_WEB_VIEW,
         "backend",
@@ -842,6 +917,7 @@ bool WebEngine::init(const std::string& initial_url, const std::string& user_age
         "user-content-manager",
         content_manager,
         nullptr));
+#endif
     g_object_unref(settings);
     g_object_unref(content_manager);
 
@@ -908,11 +984,33 @@ void WebEngine::shutdown() {
     last_exported_image_ = nullptr;
     gl_egl_image_target_texture_2d_ = nullptr;
 
+#if defined(BITCOMPASS_WPE_API_2)
+    if (network_session_) {
+        WebKitWebsiteDataManager* manager =
+            webkit_network_session_get_website_data_manager(network_session_);
+        if (manager) {
+            webkit_website_data_manager_clear(
+                manager,
+                WEBKIT_WEBSITE_DATA_MEMORY_CACHE,
+                0,
+                nullptr,
+                nullptr,
+                nullptr);
+        }
+        g_object_unref(network_session_);
+        network_session_ = nullptr;
+    }
+    if (web_context_) {
+        g_object_unref(web_context_);
+        web_context_ = nullptr;
+    }
+#else
     if (web_context_) {
         webkit_web_context_clear_cache(web_context_);
         g_object_unref(web_context_);
         web_context_ = nullptr;
     }
+#endif
 
     if (main_loop_) {
         g_main_loop_unref(main_loop_);

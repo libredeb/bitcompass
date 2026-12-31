@@ -11,7 +11,16 @@ pkg_check_modules(SDL2 REQUIRED sdl2)
 pkg_check_modules(SDL2_IMAGE REQUIRED SDL2_image)
 pkg_check_modules(GLES2 REQUIRED glesv2)
 pkg_check_modules(EGL REQUIRED egl)
-pkg_check_modules(WPEWEBKIT REQUIRED wpe-webkit-1.1)
+# Debian 13+ ships wpe-webkit-2.0; Debian 12 ships wpe-webkit-1.1.
+pkg_check_modules(WPEWEBKIT wpe-webkit-2.0)
+if(WPEWEBKIT_FOUND)
+    set(BITCOMPASS_WPE_API_2 TRUE)
+    message(STATUS "Using WPE WebKit API 2.0 (${WPEWEBKIT_VERSION})")
+else()
+    pkg_check_modules(WPEWEBKIT REQUIRED wpe-webkit-1.1)
+    set(BITCOMPASS_WPE_API_2 FALSE)
+    message(STATUS "Using WPE WebKit API 1.1 (${WPEWEBKIT_VERSION})")
+endif()
 pkg_check_modules(WPEFDO REQUIRED wpebackend-fdo-1.0)
 pkg_check_modules(WPE REQUIRED wpe-1.0)
 pkg_check_modules(WAYLAND_SERVER REQUIRED wayland-server)
@@ -50,6 +59,9 @@ target_compile_definitions(bitcompass PRIVATE
     IMGUI_IMPL_OPENGL_ES2
     BITCOMPASS_ICON_PATH="${BITCOMPASS_ICON_FILE}"
 )
+if(BITCOMPASS_WPE_API_2)
+    target_compile_definitions(bitcompass PRIVATE BITCOMPASS_WPE_API_2=1)
+endif()
 
 target_include_directories(bitcompass PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

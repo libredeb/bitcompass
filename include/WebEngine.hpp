@@ -76,10 +76,17 @@ private:
         bool pressed,
         uint32_t extra_modifiers = 0);
     bool isBlockedUri(const std::string& uri) const;
+#if defined(BITCOMPASS_WPE_API_2)
+    static void onScriptMessageEditable(
+        WebKitUserContentManager* manager,
+        JSCValue* value,
+        gpointer user_data);
+#else
     static void onScriptMessageEditable(
         WebKitUserContentManager* manager,
         WebKitJavascriptResult* js_result,
         gpointer user_data);
+#endif
 
     // Called by WebKitWebViewBackend when the WebView is finalized (ownership transfer)
     static void destroyExportableFdo(void* data);
@@ -113,6 +120,9 @@ private:
     GlEglImageTargetTexture2DOES gl_egl_image_target_texture_2d_ = nullptr;
 
     WebKitWebContext* web_context_ = nullptr;
+#if defined(BITCOMPASS_WPE_API_2)
+    WebKitNetworkSession* network_session_ = nullptr;
+#endif
     WebKitWebView* web_view_ = nullptr;
     GLuint gl_texture_ = 0;
     int tex_width_ = 0;

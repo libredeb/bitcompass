@@ -1,7 +1,7 @@
 ![icon](./data/icons/bitcompass.png)
 # BitCompass
 
-A lean, gamepad-controllable, custom, embedded-style web browser built for the GamerCard console. Powered by C++ with SDL2, OpenGL ES 2.0, ImGui, and WPE WebKit (`libWPEWebKit-1.1` + `wpebackend-fdo`).
+A lean, gamepad-controllable, custom, embedded-style web browser built for the GamerCard console. Powered by C++ with SDL2, OpenGL ES 2.0, ImGui, and WPE WebKit (`libWPEWebKit` 1.1 or 2.0 + `wpebackend-fdo`).
 
 ## Build Dependencies
 
@@ -13,14 +13,22 @@ sudo apt-get install -y \
   cmake \
   pkg-config \
   libsdl2-dev \
+  libsdl2-image-dev \
   libgles2-mesa-dev \
   libegl1-mesa-dev \
   libwayland-dev \
   libglib2.0-dev \
   libwpe-1.0-dev \
   libwpebackend-fdo-1.0-dev \
-  libwpewebkit-1.1-dev
+  libxkbcommon-dev
 ```
+
+WPE WebKit (pick the package for your Debian release):
+
+- **Debian 12 (bookworm):** `libwpewebkit-1.1-dev`
+- **Debian 13 (trixie):** `libwpewebkit-2.0-dev`
+
+CMake detects `wpe-webkit-2.0` first, then falls back to `wpe-webkit-1.1`.
 
 ## Runtime Dependencies
 - OpenGL ES 2.0 / 3.x driver (such as Mesa `llvmpipe` or hardware/VM GPU drivers)
