@@ -7,11 +7,12 @@
 namespace bitcompass {
 
 enum class OSKLanguage {
-    Es = 0,
-    It,
-    Pt,
+    En = 0,
+    Es,
     De,
     Fr,
+    It,
+    Pt,
     Count
 };
 
@@ -86,6 +87,7 @@ private:
     void drawOSK(float cursor_x, float cursor_y, bool left_click_triggered, UIFrameOutput& out);
     void emitKeyForCell(int row, int col, UIFrameOutput& out);
     void cycleLanguage();
+    void detectLanguageFromLocale();
     const char* languageCode() const noexcept;
     const char* getCharKeyLabel(int row, int col) const noexcept;
     int validKeysInRow(int row) const noexcept;
@@ -100,7 +102,7 @@ private:
     bool shift_active_ = false;
     bool accents_page_ = false;
     bool url_focused_ = false;
-    OSKLanguage osk_language_ = OSKLanguage::Es;
+    OSKLanguage osk_language_ = OSKLanguage::En;
 
     char url_buffer_[512]{};
 

@@ -12,7 +12,6 @@ constexpr float kInitialRepeatDelaySec = 0.32f;
 constexpr float kRepeatIntervalSec = 0.11f;
 constexpr float kStepThreshold = 0.55f;
 constexpr float kEdgeScrollZonePx = 56.0f;
-constexpr float kEdgeScrollSpeedPxPerSec = 640.0f;
 // Stick must push into the edge so resting on the border does not scroll by accident.
 constexpr float kEdgeScrollStickThreshold = 0.35f;
 }  // namespace
@@ -351,7 +350,9 @@ InputFrameState InputManager::update(float delta_seconds, bool freeze_cursor) {
         }
     }
 
-    state.scroll_delta_y = (scroll_dir * kScrollSpeedPxPerSec * dt) + edge_scroll;
+    float scroll_delta = (scroll_dir * kScrollSpeedPxPerSec * dt) + edge_scroll;
+    scroll_delta = std::clamp(scroll_delta, -kMaxScrollDeltaPxPerFrame, kMaxScrollDeltaPxPerFrame);
+    state.scroll_delta_y = scroll_delta;
     state.cursor_x = cursor_x_;
     state.cursor_y = cursor_y_;
     state.actions.swap(pending_actions_);

@@ -96,7 +96,9 @@ target_link_libraries(bitcompass PRIVATE
 
 target_compile_options(bitcompass PRIVATE -Wall -Wextra -Wpedantic)
 
-# Desktop entry for task managers / launchers (labwc, MATE, etc.)
+# Desktop entry from data/bitcompass.desktop.in — system install values.
+set(BITCOMPASS_DESKTOP_EXEC "bitcompass")
+set(BITCOMPASS_DESKTOP_ICON "bitcompass")
 configure_file(
     "${CMAKE_SOURCE_DIR}/data/bitcompass.desktop.in"
     "${CMAKE_BINARY_DIR}/bitcompass.desktop"
@@ -110,3 +112,11 @@ add_custom_command(TARGET bitcompass POST_BUILD
         "$<TARGET_FILE_DIR:bitcompass>/bitcompass.png"
     COMMENT "Copy app icon next to bitcompass binary"
 )
+
+# System install paths (sudo cmake --install build)
+install(TARGETS bitcompass RUNTIME DESTINATION bin)
+install(FILES "${CMAKE_BINARY_DIR}/bitcompass.desktop"
+        DESTINATION /usr/share/applications/)
+install(FILES "${CMAKE_SOURCE_DIR}/data/icons/bitcompass.png"
+        DESTINATION /usr/share/icons/hicolor/scalable/apps
+        RENAME bitcompass.png)

@@ -42,7 +42,11 @@ inline constexpr float kCursorAccelRampSec = 1.15f;
 // Stick magnitude raised to this power: >1 softens small tilts for fine aiming.
 inline constexpr float kCursorResponseExponent = 1.75f;
 inline constexpr int16_t kAxisDeadzone = 9000;  // Out of +-32767 for axes a0/a1
-inline constexpr float kScrollSpeedPxPerSec = 900.0f;
+// L/R continuous scroll — keep modest so WPE axis deltas stay smooth on 720px.
+inline constexpr float kScrollSpeedPxPerSec = 360.0f;
+inline constexpr float kEdgeScrollSpeedPxPerSec = 280.0f;
+// Cap per-frame axis delta to avoid WebKit applying one huge jump after buffering.
+inline constexpr float kMaxScrollDeltaPxPerFrame = 28.0f;
 
 // Verified Physical Button Indices (SDL_JoyButtonEvent.button)
 inline constexpr uint8_t kBtnA = 0;              // a:b0 -> Left Click
@@ -59,6 +63,8 @@ inline constexpr uint8_t kAxisX = 0;             // a0 -> Horizontal D-Pad / Lef
 inline constexpr uint8_t kAxisY = 1;             // a1 -> Vertical D-Pad / LeftY
 
 // Memory Budget Guardrails (Raspberry Pi Zero 2 W = 512 MB RAM)
-inline constexpr std::size_t kMaxCacheModelBytes = 16 * 1024 * 1024;  // 16 MB in-memory cap
+inline constexpr std::size_t kMaxCacheModelBytes = 16 * 1024 * 1024;  // 16 MB soft cap
+// WebKit memory-pressure limit for the shared web process (MiB).
+inline constexpr unsigned kWebProcessMemoryLimitMiB = 180;
 
 }  // namespace bitcompass

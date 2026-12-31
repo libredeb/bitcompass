@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <clocale>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 
@@ -15,9 +18,9 @@ namespace bitcompass {
 namespace {
 
 constexpr int kOSKRows = 4;
-constexpr int kOSKMaxCols = 10;
-// Fixed slot grid so every letter key shares the same width (homogeneous look).
-constexpr int kOSKSlotCount = 10;
+// German needs 11 letter slots (ü / ö / ä); other layouts use fewer.
+constexpr int kOSKMaxCols = 11;
+constexpr int kOSKSlotCount = 11;
 constexpr float kOskKeyHeight = 40.0f;
 constexpr float kOskPad = 8.0f;
 constexpr float kOskItemSpacingY = 6.0f;
@@ -25,84 +28,165 @@ constexpr float kOskItemSpacingY = 6.0f;
 using KeyRow = std::array<const char*, kOSKMaxCols>;
 using KeyPage = std::array<KeyRow, kOSKRows>;
 
-constexpr KeyPage kLetterLower = {{
-    {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
-    {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
-    {"a", "s", "d", "f", "g", "h", "j", "k", "l", nullptr},
-    {"z", "x", "c", "v", "b", "n", "m", ".", "/", nullptr},
+constexpr KeyRow kDigits = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", nullptr};
+constexpr KeyRow kSymbols = {"!", "@", "#", "$", "%", "^", "&", "*", "(", ")", nullptr};
+
+// Locale-aware base alphabets (numbers stay on row 0).
+constexpr KeyPage kLettersEnLower = {{
+    kDigits,
+    {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", nullptr},
+    {"a", "s", "d", "f", "g", "h", "j", "k", "l", nullptr, nullptr},
+    {"z", "x", "c", "v", "b", "n", "m", ".", "/", nullptr, nullptr},
+}};
+constexpr KeyPage kLettersEnUpper = {{
+    kSymbols,
+    {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", nullptr},
+    {"A", "S", "D", "F", "G", "H", "J", "K", "L", nullptr, nullptr},
+    {"Z", "X", "C", "V", "B", "N", "M", ":", "?", nullptr, nullptr},
 }};
 
-constexpr KeyPage kLetterUpper = {{
-    {"!", "@", "#", "$", "%", "^", "&", "*", "(", ")"},
-    {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"},
-    {"A", "S", "D", "F", "G", "H", "J", "K", "L", nullptr},
-    {"Z", "X", "C", "V", "B", "N", "M", ":", "?", nullptr},
+constexpr KeyPage kLettersEsLower = {{
+    kDigits,
+    {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", nullptr},
+    {"a", "s", "d", "f", "g", "h", "j", "k", "l", "ñ", nullptr},
+    {"z", "x", "c", "v", "b", "n", "m", ".", "/", nullptr, nullptr},
+}};
+constexpr KeyPage kLettersEsUpper = {{
+    kSymbols,
+    {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", nullptr},
+    {"A", "S", "D", "F", "G", "H", "J", "K", "L", "Ñ", nullptr},
+    {"Z", "X", "C", "V", "B", "N", "M", ":", "?", nullptr, nullptr},
+}};
+
+constexpr KeyPage kLettersDeLower = {{
+    kDigits,
+    {"q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü"},
+    {"a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä"},
+    {"y", "x", "c", "v", "b", "n", "m", ".", "/", nullptr, nullptr},
+}};
+constexpr KeyPage kLettersDeUpper = {{
+    kSymbols,
+    {"Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P", "Ü"},
+    {"A", "S", "D", "F", "G", "H", "J", "K", "L", "Ö", "Ä"},
+    {"Y", "X", "C", "V", "B", "N", "M", ":", "?", nullptr, nullptr},
+}};
+
+constexpr KeyPage kLettersFrLower = {{
+    kDigits,
+    {"a", "z", "e", "r", "t", "y", "u", "i", "o", "p", nullptr},
+    {"q", "s", "d", "f", "g", "h", "j", "k", "l", "m", nullptr},
+    {"w", "x", "c", "v", "b", "n", ".", "/", nullptr, nullptr, nullptr},
+}};
+constexpr KeyPage kLettersFrUpper = {{
+    kSymbols,
+    {"A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P", nullptr},
+    {"Q", "S", "D", "F", "G", "H", "J", "K", "L", "M", nullptr},
+    {"W", "X", "C", "V", "B", "N", ":", "?", nullptr, nullptr, nullptr},
+}};
+
+constexpr KeyPage kLettersItLower = {{
+    kDigits,
+    {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", nullptr},
+    {"a", "s", "d", "f", "g", "h", "j", "k", "l", nullptr, nullptr},
+    {"z", "x", "c", "v", "b", "n", "m", ".", "/", nullptr, nullptr},
+}};
+constexpr KeyPage kLettersItUpper = {{
+    kSymbols,
+    {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", nullptr},
+    {"A", "S", "D", "F", "G", "H", "J", "K", "L", nullptr, nullptr},
+    {"Z", "X", "C", "V", "B", "N", "M", ":", "?", nullptr, nullptr},
+}};
+
+constexpr KeyPage kLettersPtLower = {{
+    kDigits,
+    {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", nullptr},
+    {"a", "s", "d", "f", "g", "h", "j", "k", "l", "ç", nullptr},
+    {"z", "x", "c", "v", "b", "n", "m", ".", "/", nullptr, nullptr},
+}};
+constexpr KeyPage kLettersPtUpper = {{
+    kSymbols,
+    {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", nullptr},
+    {"A", "S", "D", "F", "G", "H", "J", "K", "L", "Ç", nullptr},
+    {"Z", "X", "C", "V", "B", "N", "M", ":", "?", nullptr, nullptr},
 }};
 
 // Accents / language-specific characters (UTF-8). Shift shows uppercase variants.
+constexpr KeyPage kAccentsEnLower = {{
+    {"á", "é", "í", "ó", "ú", "ü", "ñ", "¿", "¡", "€", nullptr},
+    {"à", "è", "ì", "ò", "ù", "ç", "'", "\"", "-", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+}};
+constexpr KeyPage kAccentsEnUpper = {{
+    {"Á", "É", "Í", "Ó", "Ú", "Ü", "Ñ", "¿", "¡", "€", nullptr},
+    {"À", "È", "Ì", "Ò", "Ù", "Ç", "'", "\"", "-", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+}};
+
 constexpr KeyPage kAccentsEsLower = {{
-    {"á", "é", "í", "ó", "ú", "ü", "ñ", "¿", "¡", nullptr},
-    {"à", "è", "ì", "ò", "ù", "ç", "'", "\"", "-", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"á", "é", "í", "ó", "ú", "ü", "ñ", "¿", "¡", "€", nullptr},
+    {"à", "è", "ì", "ò", "ù", "ç", "'", "\"", "-", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 constexpr KeyPage kAccentsEsUpper = {{
-    {"Á", "É", "Í", "Ó", "Ú", "Ü", "Ñ", "¿", "¡", nullptr},
-    {"À", "È", "Ì", "Ò", "Ù", "Ç", "'", "\"", "-", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"Á", "É", "Í", "Ó", "Ú", "Ü", "Ñ", "¿", "¡", "€", nullptr},
+    {"À", "È", "Ì", "Ò", "Ù", "Ç", "'", "\"", "-", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 
 constexpr KeyPage kAccentsItLower = {{
-    {"à", "è", "é", "ì", "ò", "ù", "'", "\"", "€", nullptr},
-    {"á", "í", "ó", "ú", "ç", ".", ",", "-", "?", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"à", "è", "é", "ì", "ò", "ù", "'", "\"", "€", nullptr, nullptr},
+    {"á", "í", "ó", "ú", "ç", ".", ",", "-", "?", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 constexpr KeyPage kAccentsItUpper = {{
-    {"À", "È", "É", "Ì", "Ò", "Ù", "'", "\"", "€", nullptr},
-    {"Á", "Í", "Ó", "Ú", "Ç", ".", ",", "-", "?", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"À", "È", "É", "Ì", "Ò", "Ù", "'", "\"", "€", nullptr, nullptr},
+    {"Á", "Í", "Ó", "Ú", "Ç", ".", ",", "-", "?", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 
 constexpr KeyPage kAccentsPtLower = {{
-    {"á", "à", "â", "ã", "é", "ê", "í", "ó", "ô", "õ"},
-    {"ú", "ü", "ç", "ñ", "'", "\"", "€", "?", "!", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"á", "à", "â", "ã", "é", "ê", "í", "ó", "ô", "õ", nullptr},
+    {"ú", "ü", "ç", "ñ", "'", "\"", "€", "?", "!", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 constexpr KeyPage kAccentsPtUpper = {{
-    {"Á", "À", "Â", "Ã", "É", "Ê", "Í", "Ó", "Ô", "Õ"},
-    {"Ú", "Ü", "Ç", "Ñ", "'", "\"", "€", "?", "!", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"Á", "À", "Â", "Ã", "É", "Ê", "Í", "Ó", "Ô", "Õ", nullptr},
+    {"Ú", "Ü", "Ç", "Ñ", "'", "\"", "€", "?", "!", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 
 constexpr KeyPage kAccentsDeLower = {{
-    {"ä", "ö", "ü", "ß", "é", "€", "'", "\"", "-", nullptr},
-    {"á", "à", "ç", ".", ",", "?", "!", ":", ";", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"ä", "ö", "ü", "ß", "é", "€", "'", "\"", "-", nullptr, nullptr},
+    {"á", "à", "ç", ".", ",", "?", "!", ":", ";", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 constexpr KeyPage kAccentsDeUpper = {{
-    {"Ä", "Ö", "Ü", "ẞ", "É", "€", "'", "\"", "-", nullptr},
-    {"Á", "À", "Ç", ".", ",", "?", "!", ":", ";", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"Ä", "Ö", "Ü", "ẞ", "É", "€", "'", "\"", "-", nullptr, nullptr},
+    {"Á", "À", "Ç", ".", ",", "?", "!", ":", ";", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 
 constexpr KeyPage kAccentsFrLower = {{
-    {"à", "â", "æ", "ç", "é", "è", "ê", "ë", "î", "ï"},
-    {"ô", "œ", "ù", "û", "ü", "ÿ", "€", "'", "\"", nullptr},
-    {"á", "í", "ó", "ú", "ñ", ".", ",", "-", "?", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"à", "â", "æ", "ç", "é", "è", "ê", "ë", "î", "ï", nullptr},
+    {"ô", "œ", "ù", "û", "ü", "ÿ", "€", "'", "\"", nullptr, nullptr},
+    {"á", "í", "ó", "ú", "ñ", ".", ",", "-", "?", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 constexpr KeyPage kAccentsFrUpper = {{
-    {"À", "Â", "Æ", "Ç", "É", "È", "Ê", "Ë", "Î", "Ï"},
-    {"Ô", "Œ", "Ù", "Û", "Ü", "Ÿ", "€", "'", "\"", nullptr},
-    {"Á", "Í", "Ó", "Ú", "Ñ", ".", ",", "-", "?", nullptr},
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"À", "Â", "Æ", "Ç", "É", "È", "Ê", "Ë", "Î", "Ï", nullptr},
+    {"Ô", "Œ", "Ù", "Û", "Ü", "Ÿ", "€", "'", "\"", nullptr, nullptr},
+    {"Á", "Í", "Ó", "Ú", "Ñ", ".", ",", "-", "?", nullptr, nullptr},
+    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
 }};
 
 enum class OSKSpecialKey {
@@ -125,8 +209,29 @@ float computeOskHeight() {
     return kOskPad + letter_block + kOskItemSpacingY + spec_h + kOskPad;
 }
 
+const KeyPage& lettersPageFor(OSKLanguage lang, bool shifted) {
+    switch (lang) {
+        case OSKLanguage::Es:
+            return shifted ? kLettersEsUpper : kLettersEsLower;
+        case OSKLanguage::De:
+            return shifted ? kLettersDeUpper : kLettersDeLower;
+        case OSKLanguage::Fr:
+            return shifted ? kLettersFrUpper : kLettersFrLower;
+        case OSKLanguage::It:
+            return shifted ? kLettersItUpper : kLettersItLower;
+        case OSKLanguage::Pt:
+            return shifted ? kLettersPtUpper : kLettersPtLower;
+        case OSKLanguage::En:
+        case OSKLanguage::Count:
+        default:
+            return shifted ? kLettersEnUpper : kLettersEnLower;
+    }
+}
+
 const KeyPage& accentsPageFor(OSKLanguage lang, bool shifted) {
     switch (lang) {
+        case OSKLanguage::Es:
+            return shifted ? kAccentsEsUpper : kAccentsEsLower;
         case OSKLanguage::It:
             return shifted ? kAccentsItUpper : kAccentsItLower;
         case OSKLanguage::Pt:
@@ -135,11 +240,38 @@ const KeyPage& accentsPageFor(OSKLanguage lang, bool shifted) {
             return shifted ? kAccentsDeUpper : kAccentsDeLower;
         case OSKLanguage::Fr:
             return shifted ? kAccentsFrUpper : kAccentsFrLower;
-        case OSKLanguage::Es:
+        case OSKLanguage::En:
         case OSKLanguage::Count:
         default:
-            return shifted ? kAccentsEsUpper : kAccentsEsLower;
+            return shifted ? kAccentsEnUpper : kAccentsEnLower;
     }
+}
+
+OSKLanguage languageFromLocaleTag(const char* locale) {
+    if (!locale || std::strlen(locale) < 2) {
+        return OSKLanguage::En;
+    }
+    const char a = static_cast<char>(std::tolower(static_cast<unsigned char>(locale[0])));
+    const char b = static_cast<char>(std::tolower(static_cast<unsigned char>(locale[1])));
+    if (a == 'e' && b == 's') {
+        return OSKLanguage::Es;
+    }
+    if (a == 'd' && b == 'e') {
+        return OSKLanguage::De;
+    }
+    if (a == 'f' && b == 'r') {
+        return OSKLanguage::Fr;
+    }
+    if (a == 'i' && b == 't') {
+        return OSKLanguage::It;
+    }
+    if (a == 'p' && b == 't') {
+        return OSKLanguage::Pt;
+    }
+    if (a == 'e' && b == 'n') {
+        return OSKLanguage::En;
+    }
+    return OSKLanguage::En;
 }
 
 int countKeysInRow(const KeyRow& row) {
@@ -193,6 +325,7 @@ void clearBuffer(char* buf) {
 UIManager::UIManager(int screen_width, int screen_height)
     : screen_width_(screen_width), screen_height_(screen_height) {
     std::snprintf(url_buffer_, sizeof(url_buffer_), "%s", kDefaultHomeUrl);
+    detectLanguageFromLocale();
 }
 
 UIManager::~UIManager() {
@@ -369,6 +502,24 @@ bool UIManager::loadUiFont() {
     return true;
 }
 
+void UIManager::detectLanguageFromLocale() {
+    // Prefer env vars (LANG / LC_*) — setlocale may still be "C" before main.
+    std::setlocale(LC_ALL, "");
+    const char* locale = std::getenv("LC_ALL");
+    if (!locale || !*locale || std::strcmp(locale, "C") == 0) {
+        locale = std::getenv("LC_MESSAGES");
+    }
+    if (!locale || !*locale || std::strcmp(locale, "C") == 0) {
+        locale = std::getenv("LANG");
+    }
+    if (!locale || !*locale) {
+        locale = std::setlocale(LC_CTYPE, nullptr);
+    }
+    osk_language_ = languageFromLocaleTag(locale);
+    std::cout << "[UIManager] OSK layout language: " << languageCode()
+              << " (locale=" << (locale ? locale : "?") << ")\n";
+}
+
 void UIManager::cycleLanguage() {
     const int next = (static_cast<int>(osk_language_) + 1) % static_cast<int>(OSKLanguage::Count);
     osk_language_ = static_cast<OSKLanguage>(next);
@@ -377,18 +528,20 @@ void UIManager::cycleLanguage() {
 
 const char* UIManager::languageCode() const noexcept {
     switch (osk_language_) {
-        case OSKLanguage::It:
-            return "IT";
-        case OSKLanguage::Pt:
-            return "PT";
+        case OSKLanguage::Es:
+            return "ES";
         case OSKLanguage::De:
             return "DE";
         case OSKLanguage::Fr:
             return "FR";
-        case OSKLanguage::Es:
+        case OSKLanguage::It:
+            return "IT";
+        case OSKLanguage::Pt:
+            return "PT";
+        case OSKLanguage::En:
         case OSKLanguage::Count:
         default:
-            return "ES";
+            return "EN";
     }
 }
 
@@ -401,7 +554,7 @@ int UIManager::validKeysInRow(int row) const noexcept {
     }
     const KeyPage& page = accents_page_
                               ? accentsPageFor(osk_language_, shift_active_)
-                              : (shift_active_ ? kLetterUpper : kLetterLower);
+                              : lettersPageFor(osk_language_, shift_active_);
     return countKeysInRow(page[static_cast<std::size_t>(row)]);
 }
 
@@ -411,7 +564,7 @@ const char* UIManager::getCharKeyLabel(int row, int col) const noexcept {
     }
     const KeyPage& page = accents_page_
                               ? accentsPageFor(osk_language_, shift_active_)
-                              : (shift_active_ ? kLetterUpper : kLetterLower);
+                              : lettersPageFor(osk_language_, shift_active_);
     return page[static_cast<std::size_t>(row)][static_cast<std::size_t>(col)];
 }
 

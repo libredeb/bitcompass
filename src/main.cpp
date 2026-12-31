@@ -167,10 +167,10 @@ int main(int argc, char* argv[]) {
             if (left_click_this_frame) {
                 web.sendPointerClick(web_x, web_y, true);
                 web.sendPointerClick(web_x, web_y, false);
-                // Let WebKit/JS settle focusin, then open OSK only for real user clicks
-                // on editables (ignores page autofocus on load, e.g. DuckDuckGo).
+                // Open OSK only when the click target itself is editable — not when a
+                // search box still has autofocus while A activates a result link.
                 web.pollEvents();
-                if (web.isTextInputFocused()) {
+                if (web.consumeEditableClickHit()) {
                     ui.clearUrlFocus();
                     ui.setOSKVisible(true);
                 }

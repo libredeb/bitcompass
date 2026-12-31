@@ -33,6 +33,37 @@ cmake ..
 cmake --build . -j"$(nproc)"
 ```
 
+## Install (system-wide)
+
+Installs the binary to `/usr/local/bin` (or `$PREFIX/bin`), the desktop entry to `/usr/share/applications/bitcompass.desktop`, and the app icon to `/usr/share/icons/hicolor/scalable/apps/bitcompass.png`:
+
+```bash
+cd ~/bitcompass/build
+cmake ..
+cmake --build . -j"$(nproc)"
+sudo cmake --install .
+sudo gtk-update-icon-cache -f /usr/share/icons/hicolor
+```
+
+Sources under `data/`:
+- `data/bitcompass.desktop.in` → configured to `build/bitcompass.desktop`, then installed to `/usr/share/applications/`
+- `data/icons/bitcompass.png` → runtime window icon and FreeDesktop theme icon
+
+After install you can launch from the labwc/MATE menu as **BitCompass**, or from a terminal:
+
+```bash
+WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bitcompass
+```
+
+Uninstall (manual):
+
+```bash
+sudo rm -f /usr/local/bin/bitcompass \
+  /usr/share/applications/bitcompass.desktop \
+  /usr/share/icons/hicolor/scalable/apps/bitcompass.png
+sudo gtk-update-icon-cache -f /usr/share/icons/hicolor
+```
+
 ## Run
 
 ### Standard Run

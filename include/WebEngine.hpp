@@ -46,6 +46,8 @@ public:
     std::size_t blockedCount() const noexcept { return blocked_count_; }
     // True while a page editable (input/textarea/contenteditable) holds focus.
     bool isTextInputFocused() const noexcept { return text_input_focused_; }
+    // True if the most recent page click landed on an editable (not sticky autofocus).
+    bool consumeEditableClickHit() noexcept;
 
     // Phase 5 input injection into WPE view backend
     void sendPointerMove(int x, int y);
@@ -59,6 +61,7 @@ public:
 private:
     using GlEglImageTargetTexture2DOES = void (*)(GLenum target, void* image);
 
+    WebKitWebContext* createLowMemoryContext();
     void applyMemoryOptimizations(WebKitWebContext* context, WebKitSettings* settings);
     void installDarkColorSchemePreference(WebKitUserContentManager* manager);
     void installEditableFocusBridge(WebKitUserContentManager* manager);
@@ -109,6 +112,7 @@ private:
     struct wpe_fdo_egl_exported_image* last_exported_image_ = nullptr;
     GlEglImageTargetTexture2DOES gl_egl_image_target_texture_2d_ = nullptr;
 
+    WebKitWebContext* web_context_ = nullptr;
     WebKitWebView* web_view_ = nullptr;
     GLuint gl_texture_ = 0;
     int tex_width_ = 0;
@@ -124,6 +128,7 @@ private:
     bool is_loading_ = false;
     bool initialized_ = false;
     bool text_input_focused_ = false;
+    bool last_click_hit_editable_ = false;
     std::size_t blocked_count_ = 0;
 };
 

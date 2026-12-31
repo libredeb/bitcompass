@@ -9,6 +9,7 @@
 #include <xkbcommon/xkbcommon.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -18,7 +19,8 @@ namespace bitcompass {
 
 namespace {
 
-constexpr std::array<const char*, 18> kBlockedHosts = {
+// Lightweight host blocklist — cut trackers/ads that inflate Wix and search pages.
+constexpr std::array<const char*, 32> kBlockedHosts = {
     "doubleclick.net",
     "googlesyndication.com",
     "google-analytics.com",
@@ -37,6 +39,20 @@ constexpr std::array<const char*, 18> kBlockedHosts = {
     "segment.io",
     "hotjar.com",
     "clarity.ms",
+    "static.parastorage.com",
+    "frog.wix.com",
+    "sentry.wixpress.com",
+    "wix-code.com",
+    "wixapps.net",
+    "amazon-adsystem.com",
+    "ads-twitter.com",
+    "ads.linkedin.com",
+    "moatads.com",
+    "pubmatic.com",
+    "openx.net",
+    "adnxs.com",
+    "rubiconproject.com",
+    "casalemedia.com",
 };
 
 std::string toLowerAscii(std::string s) {
@@ -113,23 +129,74 @@ void WebEngine::destroyExportableFdo(void* data) {
     }
 }
 
+WebKitWebContext* WebEngine::createLowMemoryContext() {
+    // Must configure pressure BEFORE any WebsiteDataManager exists (WebKit global).
+    WebKitMemoryPressureSettings* pressure = webkit_memory_pressure_settings_new();
+    webkit_memory_pressure_settings_set_memory_limit(pressure, kWebProcessMemoryLimitMiB);
+    webkit_memory_pressure_settings_set_conservative_threshold(pressure, 0.33);
+    webkit_memory_pressure_settings_set_strict_threshold(pressure, 0.50);
+    webkit_memory_pressure_settings_set_kill_threshold(pressure, 0.0);
+    webkit_memory_pressure_settings_set_poll_interval(pressure, 1.0);
+    webkit_website_data_manager_set_memory_pressure_settings(pressure);
+    webkit_memory_pressure_settings_free(pressure);
+
+    // Ephemeral manager: no on-disk HTTP/app caches — keeps RAM predictable on 512 MB.
+    WebKitWebsiteDataManager* data_manager = webkit_website_data_manager_new_ephemeral();
+    WebKitWebContext* context = webkit_web_context_new_with_website_data_manager(data_manager);
+    g_object_unref(data_manager);
+
+    if (!context) {
+        std::cerr << "[WebEngine] Failed to create low-memory WebKitWebContext\n";
+        return nullptr;
+    }
+
+    webkit_web_context_set_cache_model(context, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
+    webkit_web_context_set_favicon_database_directory(context, nullptr);
+    webkit_web_context_set_spell_checking_enabled(context, FALSE);
+
+    // Single shared secondary process — mandatory for Pi Zero 2 W RAM budget.
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    webkit_web_context_set_process_model(
+        context,
+        WEBKIT_PROCESS_MODEL_SHARED_SECONDARY_PROCESS);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+
+    std::cout << "[WebEngine] Low-memory context: ephemeral cache, shared process, "
+              << kWebProcessMemoryLimitMiB << " MiB pressure limit\n";
+    return context;
+}
+
 void WebEngine::applyMemoryOptimizations(WebKitWebContext* context, WebKitSettings* settings) {
     if (context) {
-        // Document-viewer cache model keeps the in-memory footprint low on Pi Zero 2 W.
-        // web_process_count_limit was removed upstream (warns + no-op on WPE 2.38).
         webkit_web_context_set_cache_model(context, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
+        webkit_web_context_clear_cache(context);
     }
 
     if (settings) {
         webkit_settings_set_enable_page_cache(settings, FALSE);
         webkit_settings_set_enable_offline_web_application_cache(settings, FALSE);
         webkit_settings_set_enable_dns_prefetching(settings, FALSE);
-        webkit_settings_set_enable_webgl(settings, TRUE);
+        webkit_settings_set_enable_html5_database(settings, FALSE);
+        webkit_settings_set_enable_html5_local_storage(settings, FALSE);
+        // WebGL / media stacks are heavy on VC4/V3D + RAM — keep off for handheld.
+        webkit_settings_set_enable_webgl(settings, FALSE);
         webkit_settings_set_enable_webaudio(settings, FALSE);
         webkit_settings_set_enable_media(settings, FALSE);
         webkit_settings_set_enable_media_capabilities(settings, FALSE);
-        webkit_settings_set_enable_smooth_scrolling(settings, FALSE);
+        webkit_settings_set_enable_media_stream(settings, FALSE);
+        webkit_settings_set_enable_mediasource(settings, FALSE);
+        webkit_settings_set_enable_encrypted_media(settings, FALSE);
+        webkit_settings_set_enable_webrtc(settings, FALSE);
+        // Smooth scrolling helps absorb small continuous axis deltas from L/R.
+        webkit_settings_set_enable_smooth_scrolling(settings, TRUE);
+        (void)kMaxCacheModelBytes;
     }
+}
+
+bool WebEngine::consumeEditableClickHit() noexcept {
+    const bool hit = last_click_hit_editable_;
+    last_click_hit_editable_ = false;
+    return hit;
 }
 
 void WebEngine::installDarkColorSchemePreference(WebKitUserContentManager* manager) {
@@ -196,6 +263,11 @@ void WebEngine::onScriptMessageEditable(
         self->text_input_focused_ = true;
     } else if (std::strcmp(text, "blur") == 0) {
         self->text_input_focused_ = false;
+    } else if (std::strcmp(text, "editable-hit") == 0) {
+        self->last_click_hit_editable_ = true;
+        self->text_input_focused_ = true;
+    } else if (std::strcmp(text, "non-editable-hit") == 0) {
+        self->last_click_hit_editable_ = false;
     }
     g_free(text);
 }
@@ -216,7 +288,8 @@ void WebEngine::installEditableFocusBridge(WebKitUserContentManager* manager) {
         G_CALLBACK(&WebEngine::onScriptMessageEditable),
         this);
 
-    // Notify native when page text fields gain/lose focus so we can open the OSK.
+    // Focus tracking + click hit-test: OSK opens only when A lands on an editable,
+    // so DuckDuckGo autofocus no longer opens the keyboard when clicking search links.
     WebKitUserScript* script = webkit_user_script_new(
         "(function(){"
         "function isEditable(el){"
@@ -243,6 +316,12 @@ void WebEngine::installEditableFocusBridge(WebKitUserContentManager* manager) {
         "if(isEditable(ev.target)){"
         "setTimeout(function(){if(!isEditable(document.activeElement))post('blur');},0);"
         "}"
+        "},true);"
+        "document.addEventListener('mousedown',function(ev){"
+        "post(isEditable(ev.target)?'editable-hit':'non-editable-hit');"
+        "},true);"
+        "document.addEventListener('click',function(ev){"
+        "post(isEditable(ev.target)?'editable-hit':'non-editable-hit');"
         "},true);"
         "})();",
         WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
@@ -720,7 +799,12 @@ bool WebEngine::init(const std::string& initial_url, const std::string& user_age
     }
     exportable_owned_by_webkit_ = true;
 
-    WebKitWebContext* context = webkit_web_context_get_default();
+    web_context_ = createLowMemoryContext();
+    if (!web_context_) {
+        shutdown();
+        return false;
+    }
+    WebKitWebContext* context = web_context_;
     // Nested Wayland compositor needs host DRI access from the WebProcess.
     webkit_web_context_set_sandbox_enabled(context, FALSE);
 
@@ -824,6 +908,12 @@ void WebEngine::shutdown() {
     last_exported_image_ = nullptr;
     gl_egl_image_target_texture_2d_ = nullptr;
 
+    if (web_context_) {
+        webkit_web_context_clear_cache(web_context_);
+        g_object_unref(web_context_);
+        web_context_ = nullptr;
+    }
+
     if (main_loop_) {
         g_main_loop_unref(main_loop_);
         main_loop_ = nullptr;
@@ -834,6 +924,8 @@ void WebEngine::shutdown() {
         main_context_ = nullptr;
     }
 
+    text_input_focused_ = false;
+    last_click_hit_editable_ = false;
     initialized_ = false;
 }
 
@@ -961,13 +1053,23 @@ void WebEngine::sendScroll(int x, int y, int delta_x, int delta_y) {
         return;
     }
 
+    // Clamp oversized deltas so delayed axis events do not jump half a page.
+    const int max_step = static_cast<int>(std::lround(kMaxScrollDeltaPxPerFrame));
+    const int32_t step_y = static_cast<int32_t>(
+        std::clamp(delta_y, -max_step, max_step));
+    const int32_t step_x = static_cast<int32_t>(
+        std::clamp(delta_x, -max_step, max_step));
+    if (step_y == 0 && step_x == 0) {
+        return;
+    }
+
     struct wpe_input_axis_event ev {};
     ev.type = wpe_input_axis_event_type_motion_smooth;
     ev.time = getEventTimestampMs();
     ev.x = pointer_x_;
     ev.y = pointer_y_;
-    ev.axis = (delta_y != 0) ? 0u : 1u;
-    ev.value = (delta_y != 0) ? static_cast<int32_t>(delta_y) : static_cast<int32_t>(delta_x);
+    ev.axis = (step_y != 0) ? 0u : 1u;
+    ev.value = (step_y != 0) ? step_y : step_x;
     ev.modifiers = pointer_modifiers_;
     wpe_view_backend_dispatch_axis_event(view_backend_, &ev);
 }
