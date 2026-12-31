@@ -28,6 +28,7 @@ public:
 
     // Navigation & view controls
     void loadUrl(const std::string& url);
+    void loadStartPage();
     void reload();
     void goBack();
     void setZoomLevel(double zoom);

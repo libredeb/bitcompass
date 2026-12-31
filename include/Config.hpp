@@ -15,7 +15,8 @@ inline constexpr int kGlesMinorVersion = 0;
 
 // Mobile-First Web Rendering Defaults (4-inch 720x720 display)
 inline constexpr double kDefaultZoomLevel = 1.5;  // ~480px logical viewport width
-inline constexpr const char* kDefaultHomeUrl = "https://lite.duckduckgo.com/lite/";
+// Startup loads the internal shortcut grid (see StartPageHtml.hpp), not a remote site.
+inline constexpr const char* kDefaultHomeUrl = "bitcompass://home";
 inline constexpr const char* kMobileUserAgent =
     "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";

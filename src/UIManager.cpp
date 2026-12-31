@@ -1,5 +1,6 @@
 #include "UIManager.hpp"
 #include "Config.hpp"
+#include "StartPageHtml.hpp"
 
 #include "imgui.h"
 #include "backends/imgui_impl_sdl2.h"
@@ -324,7 +325,7 @@ void clearBuffer(char* buf) {
 
 UIManager::UIManager(int screen_width, int screen_height)
     : screen_width_(screen_width), screen_height_(screen_height) {
-    std::snprintf(url_buffer_, sizeof(url_buffer_), "%s", kDefaultHomeUrl);
+    std::snprintf(url_buffer_, sizeof(url_buffer_), "%s", "Home");
     detectLanguageFromLocale();
 }
 
@@ -432,7 +433,11 @@ void UIManager::clearUrlFocus() {
 
 void UIManager::setCurrentUrl(const std::string& url) {
     if (!url_focused_) {
-        std::snprintf(url_buffer_, sizeof(url_buffer_), "%s", url.c_str());
+        if (url == kHomeInternalUrl || url.rfind("bitcompass://home", 0) == 0) {
+            std::snprintf(url_buffer_, sizeof(url_buffer_), "%s", "Home");
+        } else {
+            std::snprintf(url_buffer_, sizeof(url_buffer_), "%s", url.c_str());
+        }
     }
 }
 
@@ -689,10 +694,14 @@ bool UIManager::activateFocusedOSKKey() {
         return false;
     }
     pending_navigate_ = false;
+    pending_navigate_url_.clear();
     UIFrameOutput temp;
     emitKeyForCell(osk_row_, osk_col_, temp);
     if (temp.navigate_requested) {
         pending_navigate_ = true;
+        // Must snapshot now: dismissOSK clears url_focused_, and main's setCurrentUrl
+        // then rewrites url_buffer_ back to the previous page (e.g. DDG).
+        pending_navigate_url_ = temp.target_url;
     }
     if (temp.reload_requested) {
         pending_reload_ = true;
@@ -739,6 +748,10 @@ bool UIManager::tryFocusUrlAt(float cursor_x, float cursor_y) {
         return false;
     }
     url_focused_ = true;
+    // Don't make the user backspace the "Home" label before typing a URL.
+    if (std::strcmp(url_buffer_, "Home") == 0) {
+        url_buffer_[0] = '\0';
+    }
     setOSKVisible(true);
     return true;
 }
@@ -808,6 +821,9 @@ void UIManager::drawTopBar(UIFrameOutput& out) {
         const ImVec2 field_min = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("##UrlInput", ImVec2(input_w, widget_h))) {
             url_focused_ = true;
+            if (std::strcmp(url_buffer_, "Home") == 0) {
+                url_buffer_[0] = '\0';
+            }
             setOSKVisible(true);
         }
         const bool hovered = ImGui::IsItemHovered();
@@ -1029,7 +1045,8 @@ UIFrameOutput UIManager::render(
 
     if (pending_navigate_) {
         out.navigate_requested = true;
-        out.target_url = url_buffer_;
+        out.target_url = pending_navigate_url_;
+        pending_navigate_url_.clear();
         pending_navigate_ = false;
     }
     if (pending_reload_) {

@@ -114,6 +114,8 @@ private:
     bool pending_navigate_ = false;
     bool pending_reload_ = false;
     bool pending_back_ = false;
+    // Captured before dismissOSK()/setCurrentUrl can clobber url_buffer_.
+    std::string pending_navigate_url_;
     std::vector<OSKKeyEvent> pending_osk_events_;
 };
 

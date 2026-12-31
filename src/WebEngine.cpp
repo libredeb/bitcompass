@@ -1,5 +1,6 @@
 #include "WebEngine.hpp"
 #include "Config.hpp"
+#include "StartPageHtml.hpp"
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -353,8 +354,9 @@ void WebEngine::installEditableFocusBridge(WebKitUserContentManager* manager) {
 
     // Focus tracking + click hit-test: OSK opens only when A lands on an editable,
     // so DuckDuckGo autofocus no longer opens the keyboard when clicking search links.
-    // Single pointerdown/mousedown listener (not mousedown+click) avoids a second
-    // late "editable-hit" that would reopen the OSK on the next non-editable tap.
+    // Use mousedown only: WPE synthesizes mouse button events, not Pointer Events, so a
+    // PointerEvent-only listener never fires. Avoid a second click listener — a late
+    // duplicate editable-hit would reopen the OSK on the next non-editable tap.
     WebKitUserScript* script = webkit_user_script_new(
         "(function(){"
         "function isEditable(el){"
@@ -390,15 +392,10 @@ void WebEngine::installEditableFocusBridge(WebKitUserContentManager* manager) {
         "setTimeout(function(){if(!isEditable(document.activeElement))post('blur');},0);"
         "}"
         "},true);"
-        "function onPointerHit(ev){"
+        "document.addEventListener('mousedown',function(ev){"
         "if(typeof ev.button==='number'&&ev.button!==0)return;"
         "post(hitEditable(ev.target)?'editable-hit':'non-editable-hit');"
-        "}"
-        "if(window.PointerEvent){"
-        "document.addEventListener('pointerdown',onPointerHit,true);"
-        "}else{"
-        "document.addEventListener('mousedown',onPointerHit,true);"
-        "}"
+        "},true);"
         "})();",
         WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
         WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
@@ -668,7 +665,11 @@ void WebEngine::onLoadChanged(
 
     const gchar* uri = webkit_web_view_get_uri(web_view);
     if (uri && *uri) {
-        self->current_url_ = uri;
+        // load_html may briefly report about:blank; keep the stable internal home id.
+        if (!(std::strcmp(uri, "about:blank") == 0 &&
+              self->current_url_ == kHomeInternalUrl)) {
+            self->current_url_ = uri;
+        }
     }
 
     switch (load_event) {
@@ -1070,11 +1071,28 @@ void WebEngine::pollEvents() {
     }
 }
 
+void WebEngine::loadStartPage() {
+    if (!initialized_ || !web_view_) {
+        return;
+    }
+    current_url_ = kHomeInternalUrl;
+    text_input_focused_ = false;
+    last_click_hit_editable_ = false;
+    is_loading_ = true;
+    // file:// is blocked; load_html keeps the launcher local and allocation-cheap.
+    webkit_web_view_load_html(web_view_, kStartPageHtml, kHomeInternalUrl);
+}
+
 void WebEngine::loadUrl(const std::string& url) {
     if (!initialized_) {
         return;
     }
     const std::string target = normalizeUrl(url);
+    if (target == kHomeInternalUrl ||
+        target.rfind("bitcompass://home", 0) == 0) {
+        loadStartPage();
+        return;
+    }
     if (isBlockedUri(target)) {
         ++blocked_count_;
         std::cout << "[WebEngine] Blocked URL: " << target << "\n";
@@ -1088,10 +1106,16 @@ void WebEngine::loadUrl(const std::string& url) {
 }
 
 void WebEngine::reload() {
-    if (initialized_ && web_view_) {
-        is_loading_ = true;
-        webkit_web_view_reload(web_view_);
+    if (!initialized_ || !web_view_) {
+        return;
     }
+    if (current_url_ == kHomeInternalUrl ||
+        current_url_.rfind("bitcompass://home", 0) == 0) {
+        loadStartPage();
+        return;
+    }
+    is_loading_ = true;
+    webkit_web_view_reload(web_view_);
 }
 
 void WebEngine::goBack() {
