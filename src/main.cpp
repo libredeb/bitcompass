@@ -60,9 +60,19 @@ int main(int argc, char* argv[]) {
 
     bool running = true;
     float click_pulse_timer = 0.0f;
+    // Optimistic spinner until WebKit LOAD_STARTED, or timeout on inert clicks.
+    bool loading_pulse = false;
+    float loading_pulse_age = 0.0f;
+    bool was_engine_loading = false;
     int last_top_bar_h = ui.topBarHeight();
     Uint64 last_ticks = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
+
+    const auto pulseLoading = [&]() {
+        loading_pulse = true;
+        loading_pulse_age = 0.0f;
+        ui.setLoading(true);
+    };
 
     while (running) {
         const Uint64 now = SDL_GetPerformanceCounter();
@@ -106,13 +116,16 @@ int main(int argc, char* argv[]) {
                     backspace_this_frame = true;
                     break;
                 case bitcompass::ActionType::BrowserBack:
-                    web.goBack();
+                    if (web.goBack()) {
+                        pulseLoading();
+                    }
                     break;
                 case bitcompass::ActionType::QuickAction:
                     // X: dismiss OSK if visible; otherwise reload.
                     if (ui.isOSKVisible()) {
                         ui.dismissOSK();
                     } else {
+                        pulseLoading();
                         web.reload();
                     }
                     break;
@@ -140,7 +153,25 @@ int main(int argc, char* argv[]) {
         SDL_GL_MakeCurrent(window.sdlWindow(), window.glContext());
         web.pollEvents();
         ui.setCurrentUrl(web.currentUrl());
-        ui.setLoading(web.isLoading());
+
+        const bool engine_loading = web.isLoading();
+        if (engine_loading) {
+            loading_pulse = false;
+            loading_pulse_age = 0.0f;
+        } else if (was_engine_loading) {
+            // LOAD_FINISHED — drop any leftover optimistic pulse.
+            loading_pulse = false;
+            loading_pulse_age = 0.0f;
+        } else if (loading_pulse) {
+            loading_pulse_age += dt;
+            // Inert clicks (no navigation) must not leave the spinner stuck.
+            if (loading_pulse_age > 0.45f) {
+                loading_pulse = false;
+                loading_pulse_age = 0.0f;
+            }
+        }
+        was_engine_loading = engine_loading;
+        ui.setLoading(engine_loading || loading_pulse);
 
         window.beginFrame(0.08f, 0.09f, 0.12f, 1.0f);
 
@@ -179,6 +210,9 @@ int main(int argc, char* argv[]) {
                 if (web.awaitEditableClickHit(48)) {
                     ui.clearUrlFocus();
                     ui.setOSKVisible(true);
+                } else {
+                    // Home shortcuts / links: spin before WebKit LOAD_STARTED.
+                    pulseLoading();
                 }
             }
         } else if (over_web_region && !ui.isOSKVisible()) {
@@ -218,22 +252,23 @@ int main(int argc, char* argv[]) {
         if (backspace_this_frame) {
             if (ui.isOSKVisible() || ui.isUrlFocused() || web.isTextInputFocused()) {
                 ui.emitBackspace(ui_out);
-            } else {
-                web.goBack();
+            } else if (web.goBack()) {
+                pulseLoading();
             }
         }
 
         if (ui_out.navigate_requested) {
-            // Show the spinner immediately — WebKit load-started can lag a frame+.
-            ui.setLoading(true);
+            pulseLoading();
             web.loadUrl(ui_out.target_url);
         }
         if (ui_out.reload_requested) {
-            ui.setLoading(true);
+            pulseLoading();
             web.reload();
         }
         if (ui_out.back_requested) {
-            web.goBack();
+            if (web.goBack()) {
+                pulseLoading();
+            }
         }
 
         // OSK keystrokes → WPE (when not editing the URL bar).
@@ -249,6 +284,8 @@ int main(int argc, char* argv[]) {
                     web.sendKeyClear();
                     break;
                 case bitcompass::OSKKeyEventType::Enter:
+                    // Form submit / search — same immediate feedback as link navigation.
+                    pulseLoading();
                     web.sendKeyEnter();
                     break;
             }

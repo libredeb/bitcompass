@@ -1140,10 +1140,13 @@ void WebEngine::reload() {
     webkit_web_view_reload(web_view_);
 }
 
-void WebEngine::goBack() {
-    if (initialized_ && web_view_ && webkit_web_view_can_go_back(web_view_)) {
-        webkit_web_view_go_back(web_view_);
+bool WebEngine::goBack() {
+    if (!initialized_ || !web_view_ || !webkit_web_view_can_go_back(web_view_)) {
+        return false;
     }
+    is_loading_ = true;
+    webkit_web_view_go_back(web_view_);
+    return true;
 }
 
 void WebEngine::setZoomLevel(double zoom) {

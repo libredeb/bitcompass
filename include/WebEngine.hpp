@@ -30,7 +30,8 @@ public:
     void loadUrl(const std::string& url);
     void loadStartPage();
     void reload();
-    void goBack();
+    // Returns true when a back navigation was actually issued.
+    bool goBack();
     void setZoomLevel(double zoom);
     double zoomLevel() const noexcept { return zoom_level_; }
     void setViewportSize(int width, int height);
