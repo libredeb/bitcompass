@@ -235,11 +235,29 @@ void WebEngine::applyMemoryOptimizations(WebKitWebContext* context, WebKitSettin
 bool WebEngine::consumeEditableClickHit() noexcept {
     const bool hit = last_click_hit_editable_;
     last_click_hit_editable_ = false;
+    last_click_hit_resolved_ = false;
     return hit;
 }
 
 void WebEngine::clearEditableClickHit() noexcept {
     last_click_hit_editable_ = false;
+    last_click_hit_resolved_ = false;
+}
+
+bool WebEngine::awaitEditableClickHit(int timeout_ms) {
+    if (!initialized_ || !main_context_) {
+        return false;
+    }
+    const int clamped_ms = std::max(1, std::min(timeout_ms, 100));
+    const gint64 deadline =
+        g_get_monotonic_time() + static_cast<gint64>(clamped_ms) * 1000;
+    while (!last_click_hit_resolved_ && g_get_monotonic_time() < deadline) {
+        pollEvents();
+        if (last_click_hit_resolved_) {
+            break;
+        }
+    }
+    return consumeEditableClickHit();
 }
 
 void WebEngine::installDarkColorSchemePreference(WebKitUserContentManager* manager) {
@@ -318,9 +336,11 @@ void WebEngine::onScriptMessageEditable(
         self->text_input_focused_ = false;
     } else if (std::strcmp(text, "editable-hit") == 0) {
         self->last_click_hit_editable_ = true;
+        self->last_click_hit_resolved_ = true;
         self->text_input_focused_ = true;
     } else if (std::strcmp(text, "non-editable-hit") == 0) {
         self->last_click_hit_editable_ = false;
+        self->last_click_hit_resolved_ = true;
         // Keep text_input_focused_ as-is: sites like DDG often leave the search
         // box focused after clicking a result; OSK open uses hit-test only.
     }
@@ -1044,6 +1064,7 @@ void WebEngine::shutdown() {
 
     text_input_focused_ = false;
     last_click_hit_editable_ = false;
+    last_click_hit_resolved_ = false;
     initialized_ = false;
 }
 
@@ -1078,6 +1099,7 @@ void WebEngine::loadStartPage() {
     current_url_ = kHomeInternalUrl;
     text_input_focused_ = false;
     last_click_hit_editable_ = false;
+    last_click_hit_resolved_ = false;
     is_loading_ = true;
     // file:// is blocked; load_html keeps the launcher local and allocation-cheap.
     webkit_web_view_load_html(web_view_, kStartPageHtml, kHomeInternalUrl);

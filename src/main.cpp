@@ -139,9 +139,6 @@ int main(int argc, char* argv[]) {
         // Export callbacks upload/bind GL textures — context must be current.
         SDL_GL_MakeCurrent(window.sdlWindow(), window.glContext());
         web.pollEvents();
-        // Late editable-hit messages from a prior A-press must not survive into this
-        // frame — otherwise the next tap on a link reopens the OSK (DDG results).
-        web.clearEditableClickHit();
         ui.setCurrentUrl(web.currentUrl());
         ui.setLoading(web.isLoading());
 
@@ -161,7 +158,10 @@ int main(int argc, char* argv[]) {
         const bool over_top_bar =
             cur_top_bar_h > 0 && frame.cursor_y < static_cast<float>(cur_top_bar_h);
 
-        if (left_click_this_frame && !ui.isOSKVisible() && over_top_bar) {
+        // Same A that dismissed the OSK (ENTER) must not refocus the URL bar: the
+        // cursor stays frozen over the chrome and would reopen the keyboard.
+        if (left_click_this_frame && !ui.isOSKVisible() && over_top_bar &&
+            !osk_consumed_click) {
             ui.tryFocusUrlAt(frame.cursor_x, frame.cursor_y);
         }
 
@@ -171,12 +171,12 @@ int main(int argc, char* argv[]) {
         if (over_web_region && !ui.isOSKVisible() && !osk_consumed_click) {
             web.sendPointerMove(web_x, web_y);
             if (left_click_this_frame) {
+                // Drop stale hits from a prior A-press, then wait for THIS click's
+                // mousedown report (IPC is slower than one ~4ms poll on WPE).
+                web.clearEditableClickHit();
                 web.sendPointerClick(web_x, web_y, true);
                 web.sendPointerClick(web_x, web_y, false);
-                // Open OSK only when this click's target is editable — not sticky
-                // autofocus and not a stale hit-test from a previous frame.
-                web.pollEvents();
-                if (web.consumeEditableClickHit()) {
+                if (web.awaitEditableClickHit(48)) {
                     ui.clearUrlFocus();
                     ui.setOSKVisible(true);
                 }
@@ -224,9 +224,12 @@ int main(int argc, char* argv[]) {
         }
 
         if (ui_out.navigate_requested) {
+            // Show the spinner immediately — WebKit load-started can lag a frame+.
+            ui.setLoading(true);
             web.loadUrl(ui_out.target_url);
         }
         if (ui_out.reload_requested) {
+            ui.setLoading(true);
             web.reload();
         }
         if (ui_out.back_requested) {

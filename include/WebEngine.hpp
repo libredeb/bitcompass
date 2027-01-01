@@ -49,8 +49,11 @@ public:
     bool isTextInputFocused() const noexcept { return text_input_focused_; }
     // True if the most recent page click landed on an editable (not sticky autofocus).
     bool consumeEditableClickHit() noexcept;
-    // Drop an unconsumed hit-test (late script messages from a prior frame/click).
+    // Drop an unconsumed hit-test before issuing a new page click.
     void clearEditableClickHit() noexcept;
+    // After sendPointerClick, drain GLib until the page reports editable/non-editable
+    // or timeout_ms elapses. Returns true only for an editable hit from that wait.
+    bool awaitEditableClickHit(int timeout_ms);
 
     // Phase 5 input injection into WPE view backend
     void sendPointerMove(int x, int y);
@@ -142,6 +145,7 @@ private:
     bool initialized_ = false;
     bool text_input_focused_ = false;
     bool last_click_hit_editable_ = false;
+    bool last_click_hit_resolved_ = false;
     std::size_t blocked_count_ = 0;
 };
 
